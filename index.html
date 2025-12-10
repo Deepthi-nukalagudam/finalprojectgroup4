@@ -1,0 +1,272 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <title>Global Diabetes Prevalence — Phase 2 (Full)</title>
+
+  <!-- D3 and TopoJSON -->
+  <script src="https://cdn.jsdelivr.net/npm/d3@7/dist/d3.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/topojson@3"></script>
+
+  <style>
+    body {
+      font-family: Arial, sans-serif;
+      background: #f7f7f7;
+      margin: 30px;
+    }
+    h1 { text-align: center; color: #222; }
+    .chart-container {
+      background: white;
+      padding: 18px;
+      border-radius: 12px;
+      margin: 22px auto;
+      width: 880px;
+      box-shadow: 0 6px 18px rgba(0,0,0,0.06);
+    }
+    h3 { margin: 6px 0 12px 0; color: #333; }
+    svg { display:block; margin: 0 auto; background: #fff; border-radius:6px; border:1px solid #eee; }
+    .tooltip {
+      position: absolute;
+      background: rgba(255,255,255,0.98);
+      padding: 8px 10px;
+      border-radius: 6px;
+      border: 1px solid #bbb;
+      box-shadow: 0 3px 8px rgba(0,0,0,0.12);
+      font-size: 13px;
+      pointer-events: none;
+      display: none;
+      z-index: 1000;
+    }
+  </style>
+</head>
+<body>
+  <h1>Global Diabetes Prevalence Across Countries (Phase 2)</h1>
+
+  <div class="chart-container">
+    <h3>Viz1 – Global Trend (Line Chart)</h3>
+    <svg id="viz1" width="800" height="400"></svg>
+  </div>
+
+  <div class="chart-container">
+    <h3>Viz2 – Diabetes Prevalence Map</h3>
+    <svg id="viz2" width="800" height="450"></svg>
+  </div>
+
+  <div class="chart-container">
+    <h3>Viz3 – Top 10 Countries (Bar Chart)</h3>
+    <svg id="viz3" width="800" height="400"></svg>
+  </div>
+
+  <div class="chart-container">
+    <h3>Viz4 – GDP per Capita vs Diabetes Prevalence (Scatter)</h3>
+    <svg id="viz4" width="800" height="400"></svg>
+  </div>
+
+  <div id="tooltip" class="tooltip"></div>
+
+<script>
+// DATA
+const countryData = [
+  { country: 'United States', prevalence: 10, gdp: 65000 },
+  { country: 'India', prevalence: 9, gdp: 2500 },
+  { country: 'China', prevalence: 8.5, gdp: 12000 },
+  { country: 'Pakistan', prevalence: 8, gdp: 1700 },
+  { country: 'Russia', prevalence: 7.5, gdp: 14000 },
+  { country: 'Mexico', prevalence: 7, gdp: 10000 },
+  { country: 'Canada', prevalence: 6.8, gdp: 48000 },
+  { country: 'Brazil', prevalence: 8.2, gdp: 9500 },
+  { country: 'Bangladesh', prevalence: 7.2, gdp: 2200 },
+  { country: 'Nigeria', prevalence: 6.5, gdp: 2400 }
+];
+
+const prevalenceMap = {};
+countryData.forEach(d => prevalenceMap[d.country] = d.prevalence);
+
+// Shared layout sizes
+const margin = { top: 40, right: 40, bottom: 40, left: 60 };
+const innerW = 800 - margin.left - margin.right;
+const innerH = 400 - margin.top - margin.bottom;
+
+/* ========================
+   VIZ1 — Line Chart
+   ======================== */
+(function() {
+  const data1 = [
+    { year: 2000, value: 6.3 }, { year: 2001, value: 6.5 },
+    { year: 2002, value: 6.6 }, { year: 2003, value: 6.7 },
+    { year: 2004, value: 6.9 }, { year: 2005, value: 7.1 },
+    { year: 2006, value: 7.2 }, { year: 2007, value: 7.4 },
+    { year: 2008, value: 7.6 }, { year: 2009, value: 7.8 },
+    { year: 2010, value: 8.0 }, { year: 2011, value: 8.1 },
+    { year: 2012, value: 8.2 }, { year: 2013, value: 8.3 },
+    { year: 2014, value: 8.4 }, { year: 2015, value: 8.5 },
+    { year: 2016, value: 8.6 }, { year: 2017, value: 8.8 },
+    { year: 2018, value: 8.9 }, { year: 2019, value: 9.0 },
+    { year: 2020, value: 9.2 }, { year: 2021, value: 9.4 }
+  ];
+
+  const svg = d3.select('#viz1')
+    .append('g')
+    .attr('transform', `translate(${margin.left},${margin.top})`);
+
+  const x = d3.scaleLinear().domain([2000, 2021]).range([0, innerW]);
+  const y = d3.scaleLinear().domain([6, d3.max(data1, d=>d.value)]).range([innerH, 0]).nice();
+
+  svg.append('path')
+    .datum(data1)
+    .attr('fill','none')
+    .attr('stroke','#007acc')
+    .attr('stroke-width',2)
+    .attr('d', d3.line().x(d=>x(d.year)).y(d=>y(d.value)));
+
+  svg.selectAll('circle')
+    .data(data1)
+    .join('circle')
+    .attr('cx', d=> x(d.year))
+    .attr('cy', d=> y(d.value))
+    .attr('r', 4)
+    .attr('fill', '#007acc');
+
+  svg.append('g')
+    .attr('transform', `translate(0,${innerH})`)
+    .call(d3.axisBottom(x).tickFormat(d3.format('d')));
+
+  svg.append('g').call(d3.axisLeft(y));
+})();
+
+/* ========================
+   VIZ2 — Choropleth Map
+   ======================== */
+(function() {
+  const svg = d3.select('#viz2');
+  const width = +svg.attr('width');
+  const height = +svg.attr('height');
+  const tooltip = d3.select('#tooltip');
+
+  const nameFix = {
+    "United States of America": "United States",
+    "Russian Federation": "Russia"
+  };
+
+  const minPrev = d3.min(countryData, d => d.prevalence);
+  const maxPrev = d3.max(countryData, d => d.prevalence);
+  const colorScale = d3.scaleSequential()
+    .domain([minPrev, maxPrev])
+    .interpolator(d3.interpolateOrRd);
+
+  const projection = d3.geoNaturalEarth1().scale(165).translate([width/2, height/2]);
+  const path = d3.geoPath().projection(projection);
+
+  d3.json('https://cdn.jsdelivr.net/npm/world-atlas@2/countries-110m.json').then(world => {
+    const countries = topojson.feature(world, world.objects.countries).features;
+
+    svg.append('g')
+      .selectAll('path')
+      .data(countries)
+      .join('path')
+      .attr('d', path)
+      .attr('fill', d => {
+        let name = d.properties.name;
+        if (nameFix[name]) name = nameFix[name];
+        const prev = prevalenceMap[name];
+        return prev ? colorScale(prev) : '#e0e0e0';
+      })
+      .attr('stroke', '#666')
+      .attr('stroke-width', 0.45)
+      .style('cursor','pointer')
+      .on('click', function(event, d) {
+        let name = d.properties.name;
+        if (nameFix[name]) name = nameFix[name];
+        const prev = prevalenceMap[name];
+
+        tooltip.style('display','block')
+          .html(`<strong>${name}</strong><br>Diabetes prevalence: ${prev || 'No data'}%`)
+          .style('left', (event.pageX + 10) + 'px')
+          .style('top', (event.pageY - 30) + 'px');
+      });
+
+    d3.select('body').on('click', e => {
+      if (e.target.tagName !== 'path') tooltip.style('display','none');
+    });
+  });
+})();
+
+/* ========================
+   VIZ3 — Bar Chart
+   ======================== */
+(function() {
+  const svg = d3.select('#viz3')
+    .append('g')
+    .attr('transform', `translate(${margin.left},${margin.top})`);
+
+  const x = d3.scaleBand()
+    .domain(countryData.map(d=>d.country))
+    .range([0, innerW])
+    .padding(0.2);
+
+  const y = d3.scaleLinear()
+    .domain([0, d3.max(countryData, d=>d.prevalence)])
+    .range([innerH,0])
+    .nice();
+
+  svg.selectAll('rect')
+    .data(countryData)
+    .join('rect')
+    .attr('x', d=> x(d.country))
+    .attr('y', d=> y(d.prevalence))
+    .attr('width', x.bandwidth())
+    .attr('height', d=> innerH - y(d.prevalence))
+    .attr('fill', '#ff8c00');
+
+  svg.append('g')
+    .attr('transform', `translate(0,${innerH})`)
+    .call(d3.axisBottom(x))
+    .selectAll('text')
+    .attr('transform','rotate(-30)')
+    .style('text-anchor','end');
+})();
+
+/* ========================
+   VIZ4 — Scatter Plot
+   ======================== */
+(function() {
+  const svg = d3.select('#viz4')
+    .append('g')
+    .attr('transform', `translate(${margin.left},${margin.top})`);
+
+  const x = d3.scaleLinear()
+    .domain([0, d3.max(countryData, d=>d.gdp)])
+    .range([0, innerW]).nice();
+
+  const y = d3.scaleLinear()
+    .domain([0, d3.max(countryData, d=>d.prevalence)])
+    .range([innerH, 0]).nice();
+
+  svg.append('g')
+    .attr('transform', `translate(0,${innerH})`)
+    .call(d3.axisBottom(x));
+
+  svg.append('g')
+    .call(d3.axisLeft(y));
+
+  svg.selectAll('circle')
+    .data(countryData)
+    .join('circle')
+    .attr('cx', d=> x(d.gdp))
+    .attr('cy', d=> y(d.prevalence))
+    .attr('r', 6)
+    .attr('fill', '#28a745')
+    .attr('opacity', 0.9);
+
+  svg.selectAll('text.label')
+    .data(countryData)
+    .join('text')
+    .attr('class','label')
+    .attr('x', d=> x(d.gdp) + 8)
+    .attr('y', d=> y(d.prevalence) + 4)
+    .style('font-size','12px')
+    .text(d=> d.country);
+})();
+</script>
+</body>
+</html>
